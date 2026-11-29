@@ -3,6 +3,7 @@
 An AI audit agent that checks a campaign recommendation engine's advice against funnel data, finds where it falls short and why, and turns the findings into prioritised, approvable improvements.
 
 **Live demo:** https://twt-audit.vercel.app
+**Code:** https://github.com/snehaiyer-beep/twt-audit
 **Data:** fully synthetic, modelled on a D2C food brand's Meta, Google, GA4, Shopify and inventory data. No real TWT data was used. Rupee figures are 28-day and modelled.
 
 ## What it does
