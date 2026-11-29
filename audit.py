@@ -131,6 +131,10 @@ def inr(v):
     s, a = ("-" if v < 0 else ""), abs(v)
     return s + (f"₹{a/1e7:.2f} Cr" if a >= 1e7 else f"₹{a/1e5:.1f}L" if a >= 1e5 else f"₹{a:,.0f}")
 
+def inr2(v):   # lakh to 2 decimals, for the headline impact figures
+    a = abs(v); return ("-" if v < 0 else "") + (f"₹{a/1e5:.2f}L" if a >= 1e5 else f"₹{a:,.0f}")
+def rs(v): return f"₹{v:,.0f}"   # exact rupees
+
 # code: (status, final action, priority, threshold rule, LLM actions that count as aligned)
 DEC = {
  "CHECKOUT_LEAK": ("Override", "Freeze scale-up; D2C fixes checkout, then re-test", "P1", "Engine = scale AND checkout completion < 48%", {"fix_first", "reduce", "pause"}),
@@ -174,7 +178,7 @@ for i, f in findings.items():
     if code == "PREMATURE_PAUSE" and lb == "reduce": note = "Reconciled: the maturity gate blocks the pause, and the LLM's 'reduce' is applied as a budget cap (not a cut or a pause)."
     if code == "UPSIDE_HEADROOM": note = "Reconciled: engine said 'keep', but the upside rule and the LLM both support a capped scale-up."
     tier = 2 if conf == "Low" or st == "Override" else 1 if st == "Partial Override" else (1 if f["action"] == "scale" else 0)
-    leak, unl = impact(code, r)
+    leak, unl = (round(x) for x in impact(code, r))   # whole rupees, so card sums equal the headline exactly
     f["d"] = dict(code=code, status=st, final=fa, priority=pr, threshold=th, align=align, llm_act=lb, conf=conf, note=note, tier=tier, leak=leak, unl=unl)
 
 D = [f["d"] for f in findings.values()]
@@ -186,19 +190,22 @@ n_changed = n_ov + n_pa
 
 # ---------- 4. EXECUTIVE SUMMARY ----------
 def exec_summary():
-    ctx = (f"Spend exposed {inr(exposed)} of {inr(total)}; contribution leakage prevented {inr(leak_t)}; "
-           f"incremental contribution unlocked {inr(unl_t)} (28 days, modelled); {n_p1} P1 and {n_p2} P2 actions.")
+    ctx = (f"Spend exposed {inr(exposed)} of {inr(total)}; contribution leakage prevented {inr2(leak_t)}; "
+           f"incremental contribution unlocked {inr2(unl_t)} (28 days, modelled); {n_p1} P1 and {n_p2} P2 actions.")
     facts = "; ".join(f"{f['row']['name']}: engine {f['action']} -> {f['d']['status']} {f['d']['priority']}" for f in findings.values())
     if have_llm():
         try: return claude("In 4 plain sentences for a Chief of Staff, using rupee figures, summarise this audit of a marketing recommendation engine. " + ctx + " " + facts, 300)
         except Exception as e: print("LLM summary skipped:", e)
     return (f"The engine's advice needed changes on {n_changed} of {len(findings)} campaigns ({n_ov} overridden, {n_pa} partially), putting {inr(exposed)} "
-            f"({exposed/total:.0%} of {inr(total)} spend) at risk. Acting on it prevents about {inr(leak_t)} of contribution leakage and unlocks about {inr(unl_t)} "
+            f"({exposed/total:.0%} of {inr(total)} spend) at risk. Acting on it prevents about {inr2(leak_t)} of contribution leakage and unlocks about {inr2(unl_t)} "
             f"(28-day, modelled). Root cause: the engine optimises on platform-reported ROAS and CTR, ignoring GA4-verified sales, checkout completion, margin, stock and campaign age.")
 summary = exec_summary()
 
 # ---------- 5. OUTPUTS ----------
 esc = html.escape
+def s2sel(code):
+    return (f"<div class=s2c>Step 2 status: <select data-k='{code}'><option>Proposed</option><option>Agreed</option><option>Implemented</option></select> "
+            f"<small>(change {code}, synced with the tracker)</small></div>" if code else "")
 order = sorted(findings, key=lambda i: ({"P1": 0, "P2": 1, "-": 2}[findings[i]["d"]["priority"]], -findings[i]["row"]["spend"]))
 changes = {}
 for f in findings.values():
@@ -206,7 +213,7 @@ for f in findings.values():
     if f["d"]["code"] == "UPSIDE_HEADROOM": changes["UPSIDE_HEADROOM"] = dict(fix="Scale-up rule for clean, profitable 'keep' campaigns: +20% step while contribution ROAS >= 1.4.", n=1)
 CLS = {"Override": "override", "Partial Override": "partial", "Agree": "agree"}
 md = [f"# TWT Campaign Engine Audit (mock, synthetic data)\n\n**Summary:** {summary}\n\n**Backtest:** {bt}\n\n"
-      f"**Rupee impact (28-day, modelled):** spend exposed {inr(exposed)} | contribution leakage prevented {inr(leak_t)} | incremental contribution unlocked {inr(unl_t)} | {n_p1} P1, {n_p2} P2\n\n## Campaign verdicts\n"]
+      f"**Rupee impact (28-day, modelled):** spend exposed {inr(exposed)} | contribution leakage prevented {inr2(leak_t)} | incremental contribution unlocked {inr2(unl_t)} | {n_p1} P1, {n_p2} P2\n\n## Campaign verdicts\n"]
 cards = []
 for i in order:
     f, r, d, L = findings[i], findings[i]["row"], findings[i]["d"], findings[i]["llm"]
@@ -214,17 +221,17 @@ for i in order:
     md.append(f"### {i}. {r['name']} ({r['platform']}): {d['status']} [{d['priority']}] - confidence {d['conf']}\n"
               f"- Engine said: {f['reason']}\n- Final action: {d['final']}\n- Rule: {d['threshold']}\n- LLM: {llm_txt}; approval tier {d['tier']}\n"
               f"- Spend {inr(r['spend'])} | Platform ROAS {r['plat_roas']:.1f} | GA4 ROAS {r['true_roas']:.1f} | Contribution ROAS {r['contrib_roas']:.2f}\n"
-              f"- Impact: leakage prevented {inr(d['leak'])}, contribution unlocked {inr(d['unl'])}\n" + (f"- {d['note']}\n" if d["note"] else ""))
+              f"- Impact: leakage prevented {rs(d['leak'])}, contribution unlocked {rs(d['unl'])}\n" + (f"- {d['note']}\n" if d["note"] else ""))
     for h in f["hits"]: md.append(f"- **{h['code']}** ({h['severity']}): {h['evidence']}\n")
     hits_html = "".join(f"<div class='h {h['severity']}'><b>{h['code']}</b> <i>{h['severity']}</i><p>{esc(h['evidence'])}</p><p class='fx'>Fix: {esc(h['fix'])}</p></div>" for h in f["hits"]) \
         or "<p class='ok'>No risk rule breached; recommendation is supported by GA4, margin, stock and campaign-age checks.</p>"
     llm_html = (f"<div class='h llm'><b>LLM review</b> <i>engine agreed: {L.get('agree_with_engine')} | suggests: {esc(str(L.get('better_action')))}</i><p>{esc(str(L.get('reasoning')))}</p>"
                 + (f"<p class='fx'>Beyond the rules: {esc(str(L['missed_by_rules']))}</p>" if L.get("missed_by_rules") else "") + "</div>") if L else ""
-    imp = (f"<div class=imp>Leakage prevented <b>{inr(d['leak'])}</b> &middot; Contribution unlocked <b>{inr(d['unl'])}</b> <small>(28-day, modelled)</small></div>" if d["leak"] or d["unl"] else "")
+    imp = (f"<div class=imp>Leakage prevented <b>{rs(d['leak'])}</b> &middot; Contribution unlocked <b>{rs(d['unl'])}</b> <small>(28-day, modelled)</small></div>" if d["leak"] or d["unl"] else "")
     pr_html = f"<span class='p {d['priority']}'>{d['priority']}</span> " if d["priority"] != "-" else ""
     cards.append(f"<details class='{CLS[d['status']]}'><summary>{pr_html}<span class='v {CLS[d['status']]}'>{d['status']}</span> <b>{esc(r['name'])}</b> "
                  f"<small>{r['platform']} | {inr(r['spend'])} | engine: {esc(f['reason'])}</small></summary>"
-                 f"<div class=final><b>Final action:</b> {esc(d['final'])}</div>"
+                 f"<div class=final><b>Final action:</b> {esc(d['final'])}</div>{s2sel(d['code'])}"
                  f"<div class=meta><b>Rule:</b> {esc(d['threshold'])}<br><b>Confidence:</b> {d['conf']} &middot; <b>LLM:</b> {esc(llm_txt)} &middot; <b>Approval:</b> Tier {d['tier']}</div>"
                  + (f"<p class=note2>{esc(d['note'])}</p>" if d["note"] else "") + imp +
                  f"<div class='kpi'>Platform ROAS <b>{r['plat_roas']:.1f}</b> | GA4 ROAS <b>{r['true_roas']:.1f}</b> | Contribution ROAS <b>{r['contrib_roas']:.2f}</b> | Checkout completion <b>{r['chk_rate']:.0%}</b> | Frequency <b>{r['freq']:.1f}</b> | Stock <b>{r['stock_days']}d</b></div>{hits_html}{llm_html}</details>")
@@ -248,12 +255,17 @@ conf_tbl = table(["Confidence", "Definition", "Approval tier"], [
     ["<b>Low</b>", "The LLM's suggested action diverges from the rule outcome", "Tier 2 always (human review before anything changes)"]])
 
 fin = (f"<div class=fin><div><small>Spend exposed</small><b>{inr(exposed)}</b><small>{exposed/total:.0%} of {inr(total)} (28 days)</small></div>"
-       f"<div><small>Contribution leakage prevented</small><b>{inr(leak_t)}</b><small>stops spend that cannot convert</small></div>"
-       f"<div><small>Incremental contribution unlocked</small><b>{inr(unl_t)}</b><small>fixed checkout, restored winner, headroom</small></div>"
+       f"<div><small>Contribution leakage prevented</small><b>{inr2(leak_t)}</b><small>{rs(leak_t)} = sum of campaign cards</small></div>"
+       f"<div><small>Incremental contribution unlocked</small><b>{inr2(unl_t)}</b><small>{rs(unl_t)} = sum of campaign cards</small></div>"
        f"<div><small>Actions</small><b><span class='p P1'>P1</span> {n_p1} <span class='p P2'>P2</span> {n_p2}</b><small>{n_ov} override &middot; {n_pa} partial &middot; {n_ag} agree</small></div></div>"
        "<p class=sub>P1 = immediate: stop margin or stock-out bleed, fix D2C checkout. P2 = optimise: scale winners, cap frequency, run hold-outs. "
        f"Modelled over the 28-day window; assumes the engine's 'scale' adds {SCALE_STEP:.0%} budget, marginal ROAS equals average, healthy checkout completion is {CHK_BENCH:.0%}.</p>")
 
+brk_rows = [[esc(findings[i]["row"]["name"]), f"<code>{findings[i]['d']['code']}</code>", rs(findings[i]["d"]["leak"]), rs(findings[i]["d"]["unl"])]
+            for i in order if findings[i]["d"]["leak"] or findings[i]["d"]["unl"]]
+brk_rows.append(["<b>Total</b>", "", f"<b>{rs(leak_t)}</b>", f"<b>{rs(unl_t)}</b>"])
+brk = ("<details class=brk><summary>How the ₹ totals add up (by campaign)</summary>" + table(["Campaign", "Rule", "Leakage prevented", "Contribution unlocked"], brk_rows, "tot") +
+       "<p class=sub>Each campaign is rounded to whole rupees before summing, so the rows add exactly to the headline figures (shown above in lakh to 2 decimals). 28-day, modelled.</p></details>")
 def node(n, title, lines): return f"<div class=node><span class=n>{n}</span><h3>{title}</h3><ul>" + "".join(f"<li>{x}</li>" for x in lines) + "</ul></div>"
 flow = ("<div class=flow>" +
     node(1, "Sources", ["<b>Meta Ads</b> (Marketing API)", "<b>Google Ads</b> (API / BigQuery transfer)", "<b>GA4</b> (BigQuery export)", "<b>Shopify / OMS</b> (orders, discounts, refunds)", "<b>SKU inventory / ERP</b> (stock, COGS)"]) +
@@ -283,6 +295,10 @@ log_tbl = table(["Audit log table (BigQuery, dataset <code>audit</code>)", "Hold
     ["<code>decisions</code>", "Approver, tier, timestamp, Proposed / Agreed / Implemented state, rollback reference", "Corrections are new rows"],
     ["<code>run_log</code>", "Feed freshness, data-quality results and mode (normal or degraded) per run", "Partitioned by <code>run_date</code>; 24-month retention; write access for the service account only"]])
 
+wb_tbl = table(["Write-back object", "Written by", "Fields", "Purpose"], [
+    ["<code>engine.recommendations</code>", "Engine, every run", "run_id, date, campaign_id, action, reason, inputs hash, model_version", "What the engine said, reproducible from its inputs"],
+    ["<code>audit.decisions</code>", "Audit agent, then the Step 2 tracker", "decision_id, run_id, campaign_id, status (Proposed / Agreed / Implemented), final_action, priority, confidence, tier, CoS and D2C sign-off, timestamp", "Record of sign-off and implementation state"],
+    ["<code>engine.constraints</code>", "Only when status = Agreed and the tier's approval is recorded", "campaign_id, constraint (cap / freeze / floor / min-age), value, expires_at, source_decision_id", "Engine reads it before its next run; the decision becomes Implemented once the change is confirmed in the ad platform"]])
 guard = (
  "<div class=gcards>"
  "<div class=g><h3>1. If a feed lags or fails</h3><ul>"
@@ -300,9 +316,13 @@ guard = (
  "<li><b>Tier 0</b> auto-apply after audit pass: change &le; 10% and &le; ₹5,000/day, High confidence, Phase 2 only.</li>"
  "<li><b>Tier 1</b> D2C lead approves: 10 to 30%, or ₹5,000 to ₹15,000/day, or any Partial Override.</li>"
  "<li><b>Tier 2</b> Chief of Staff co-signs: above 30% or ₹15,000/day, any pause or un-pause, any Override, any Low-confidence verdict.</li>"
+ "<li><b>Execution gate:</b> nothing goes live until its Step 2 status is Agreed and the tier's sign-off is recorded; only then is it Implemented.</li>"
  "<li>Unapproved proposals expire in 24 h; every change is logged and one-click reversible.</li></ul></div></div>"
  "<h2>Verdict rules and thresholds</h2><p class=sub>One status per campaign. The LLM corroborates or flags divergence; it never silently overrides a rule.</p>" + rules_tbl + "<h2>Confidence and approval</h2>" + conf_tbl)
 
+s2bar = ("<div class=s2bar><b>Step 2 &middot; Alignment</b><span id=s2></span>"
+  "<label><input type=checkbox data-sign=cos> Chief of Staff signed off</label><label><input type=checkbox data-sign=d2c> D2C team signed off</label>"
+  "<a href='#changes' onclick='goChanges(event)'>Open tracker</a></div>")
 CSS = """
 :root{--ink:#000;--bg:#fff;--card:#f4ebef;--berry:#ab406c;--pink:#ffcaf1;--yellow:#ffd987;--lav:#e2ccf7;--lime:#c1ff64;--mute:#5b5560;--line:#e6d9e0}
 @media(prefers-color-scheme:dark){:root{--ink:#f6eef2;--bg:#1a181e;--card:#26222b;--mute:#b5abb8;--line:#3a3340}}
@@ -332,7 +352,7 @@ small{color:var(--mute)}.final{margin:10px 0 4px}.meta{font-size:13px;color:var(
 @media(prefers-color-scheme:dark){.fx{color:var(--pink)}}
 .tw{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top;font-size:13px}
 th{font-family:'Archivo Narrow',sans-serif;text-transform:uppercase;letter-spacing:.05em}.note{background:var(--yellow);color:#000;padding:8px 12px;border-radius:10px;font-size:13px}
-select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px}footer{padding:20px 0 40px}code{background:var(--card);padding:1px 5px;border-radius:5px;font-size:12px}
+select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px}footer{padding:20px 0 40px}.s2bar{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;background:var(--card);border-radius:12px;border-left:6px solid var(--yellow);padding:8px 14px;font-size:13px;margin:6px 0;position:sticky;top:0;z-index:5}.s2bar a{color:var(--berry);font-weight:700;margin-left:auto}.s2bar label{display:flex;gap:5px;align-items:center}.s2bar span{color:var(--mute)}.s2c{margin:6px 0;font-size:13px}table.tot tr:last-child td{border-top:2px solid var(--ink)}details.brk{border-left-color:var(--yellow);margin:10px 0}code{background:var(--card);padding:1px 5px;border-radius:5px;font-size:12px}
 .flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:10px 0}.node{background:var(--card);border-radius:14px;padding:12px 14px;border-top:4px solid var(--berry);position:relative}
 .node:nth-child(2){border-top-color:var(--pink)}.node:nth-child(3){border-top-color:var(--yellow)}.node:nth-child(4){border-top-color:var(--lav)}.node:nth-child(5){border-top-color:var(--lime)}
 .node .n{position:absolute;top:10px;right:12px;font:700 22px 'Archivo Narrow',sans-serif;color:var(--mute)}.node ul,.g ul{margin:0;padding-left:18px;font-size:13px}.node li,.g li{margin:3px 0}
@@ -343,8 +363,10 @@ JS = """
 const card=document.getElementById('share-card'),msg=t=>document.getElementById('msg').textContent=t;
 function tab(n){document.querySelectorAll('.tab').forEach(e=>e.classList.toggle('on',e.id===n));document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===n));try{history.replaceState(null,'','#'+n)}catch(e){}}
 const h0=location.hash.slice(1);tab(document.getElementById(h0)&&document.getElementById(h0).classList.contains('tab')?h0:'audit');
-function sync(){const v=[...document.querySelectorAll('select[data-k]')].map(s=>s.value);const c=document.getElementById('s2');if(c)c.textContent=v.filter(x=>x==='Agreed').length+' agreed, '+v.filter(x=>x==='Implemented').length+' implemented of '+v.length}
-document.querySelectorAll('select[data-k]').forEach(s=>{try{const v=localStorage.getItem('twt2:'+s.dataset.k);if(v)s.value=v}catch(e){}s.addEventListener('change',()=>{try{localStorage.setItem('twt2:'+s.dataset.k,s.value)}catch(e){}sync()})});sync();
+function sync(){const v=[...document.querySelectorAll('#chg select')].map(s=>s.value);const c=document.getElementById('s2');if(c)c.textContent=v.filter(x=>x==='Agreed').length+' agreed, '+v.filter(x=>x==='Implemented').length+' implemented of '+v.length+' changes'}
+document.querySelectorAll('select[data-k]').forEach(s=>{try{const v=localStorage.getItem('twt2:'+s.dataset.k);if(v)s.value=v}catch(e){}s.addEventListener('change',()=>{try{localStorage.setItem('twt2:'+s.dataset.k,s.value)}catch(e){}document.querySelectorAll('select[data-k="'+s.dataset.k+'"]').forEach(o=>{o.value=s.value});sync()})});
+document.querySelectorAll('input[data-sign]').forEach(i=>{try{i.checked=localStorage.getItem('twt2sign:'+i.dataset.sign)==='1'}catch(e){}i.addEventListener('change',()=>{try{localStorage.setItem('twt2sign:'+i.dataset.sign,i.checked?'1':'0')}catch(e){}})});sync();
+function goChanges(e){e.preventDefault();tab('audit');document.getElementById('changes').scrollIntoView()}
 let pre=null;const snap=()=>new Promise(r=>html2canvas(card,{scale:2,backgroundColor:'#000'}).then(c=>c.toBlob(r,'image/png')));
 window.addEventListener('load',()=>{if(card.offsetWidth)snap().then(b=>pre=b).catch(()=>{})});
 async function shareWA(){
@@ -364,18 +386,18 @@ page = ('<!doctype html><meta charset=utf-8><meta name=viewport content="width=d
 <p class=sub>Audit agent prototype on <b>synthetic data</b> modelled on a D2C food brand's Meta, Google, GA4, Shopify and inventory data. Rupee figures are 28-day and modelled.</p></div></header>
 <main class=wrap>
 <nav class=tabs><button data-t=audit onclick="tab('audit')">Audit</button><button data-t=warehouse onclick="tab('warehouse')">Warehouse orchestration</button><button data-t=guardrails onclick="tab('guardrails')">Guardrails</button></nav>
-<section class=tab id=audit>
+{s2bar}<section class=tab id=audit>
 <div id=share-card><div class=brand>THE WHOLE TRUTH &middot; CAMPAIGN ENGINE AUDIT</div>
 <div class=top><div class=t><span class=big>{len(findings)}</span>campaigns audited</div><div class=t><span class=big>{n_changed}</span>engine recs overridden or adjusted</div>
 <div class=t><span class=big>{inr(exposed)}</span>spend exposed</div><div class=t><span class=big>{len(caught)}/{len(planted)}</span>planted flaws caught</div></div>
 <p id=share-text>{esc(summary)}</p></div>
 <div class=btns><button class=wa onclick="shareWA()">Share on WhatsApp</button><span id=msg></span></div>
-<h2>Rupee impact and priorities</h2>{fin}
+<h2>Rupee impact and priorities</h2>{fin}{brk}
 <h2>Campaign by campaign</h2><p class=sub>One verdict per campaign: Override, Partial Override or Agree, with confidence and the rule behind it. P1 first.</p>{''.join(cards)}
-<h2>Proposed engine changes</h2><p class=note>Step 2 workspace: review with TWT's Chief of Staff and D2C team. Status is saved in your browser. <b id=s2></b></p>{chg}
+<h2 id=changes>Proposed engine changes</h2><p class=note>Step 2 workspace: review with TWT's Chief of Staff and D2C team. Sign-off and status are tracked in the bar above and saved in your browser.</p><div id=chg>{chg}</div>
 <footer><p class=sub>Backtest: {esc(bt)} The backtest checks the agent against flaws planted in synthetic data, a sanity check, not proof of real-world accuracy.</p></footer></section>
 <section class=tab id=warehouse><h2>Data warehouse orchestration</h2><p class=sub>How the engine's data and recommendations land in TWT's warehouse so this audit runs continuously.</p>{flow}
-<h2>Sync cadence and join keys</h2><p class=sub>Canonical keys: <code>date</code>, <code>campaign_id</code>, <code>sku_id</code>. Meta and Google IDs differ, so <code>campaign_map</code> (UTM &rarr; canonical id) and <code>sku_map</code> (Shopify variant &rarr; ERP code) are maintained as dimensions.</p>{sync_tbl}
+<h2>Recommendation and status write-back</h2>{wb_tbl}<h2>Sync cadence and join keys</h2><p class=sub>Canonical keys: <code>date</code>, <code>campaign_id</code>, <code>sku_id</code>. Meta and Google IDs differ, so <code>campaign_map</code> (UTM &rarr; canonical id) and <code>sku_map</code> (Shopify variant &rarr; ERP code) are maintained as dimensions.</p>{sync_tbl}
 <h2>Automated data-quality checks</h2>{dq_tbl}<h2>Audit log storage</h2>{log_tbl}</section>
 <section class=tab id=guardrails><h2>Data readiness and guardrails</h2>{guard}</section>
 </main>

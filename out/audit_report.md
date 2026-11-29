@@ -1,10 +1,10 @@
 # TWT Campaign Engine Audit (mock, synthetic data)
 
-**Summary:** The audit reviewed ₹17.9L of our ₹21.8L total marketing spend, unlocking a modelled ₹6.3L in incremental contribution and preventing ₹1.4L in margin leakage over 28 days. The recommendation engine demonstrated low reliability, requiring human intervention across nine of the eleven campaigns through three critical P1 overrides and six P2 adjustments. The three high-priority P1 actions successfully halted misguided scale recommendations on Peanut Butter Retargeting and Dark Chocolate Prospecting, while reversing an ineffective "keep" stance on Protein Powder Performance Max. Because only two campaign recommendations were accepted without changes, the engine cannot run autonomously and requires continued human oversight to protect profitability.
+**Summary:** An audit of ₹17.9L of the total ₹21.8L marketing spend prevented ₹1.36L in leakage and unlocked a modeled ₹6.28L in incremental contribution over 28 days. Across eleven evaluated campaigns, human oversight intervened on nine, issuing three critical P1 overrides and six tactical P2 adjustments. The highest-priority P1 overrides reversed the engine’s scaling and retention calls on Peanut Butter Retargeting, Protein Powder PMax, and Dark Chocolate Prospecting to protect margins. Because the engine was accepted without changes on only two campaigns, strict manual governance remains essential before automating future budget allocations.
 
 **Backtest:** Planted flaws caught: 8/8. False positives: 0. Clean campaigns correctly passed: 3. LLM independent verdict matched the rule-based verdict on 10/11 campaigns.
 
-**Rupee impact (28-day, modelled):** spend exposed ₹17.9L | contribution leakage prevented ₹1.4L | incremental contribution unlocked ₹6.3L | 3 P1, 6 P2
+**Rupee impact (28-day, modelled):** spend exposed ₹17.9L | contribution leakage prevented ₹1.36L | incremental contribution unlocked ₹6.28L | 3 P1, 6 P2
 
 ## Campaign verdicts
 ### 4. Protein Powder | PMax (Google): Override [P1] - confidence High
@@ -29,7 +29,7 @@
 - Rule: Engine = scale AND checkout completion < 48%
 - LLM: aligned (suggests fix_first); approval tier 2
 - Spend ₹1.5L | Platform ROAS 6.5 | GA4 ROAS 5.6 | Contribution ROAS 1.97
-- Impact: leakage prevented ₹13,548, contribution unlocked ₹1.3L
+- Impact: leakage prevented ₹13,548, contribution unlocked ₹127,400
 - **CHECKOUT_LEAK** (high): Only 42% of checkouts complete (1,300/3,100) vs ~60% on healthy campaigns. More spend buys more abandoned carts.
 ### 1. Protein Bar | Prospecting (Meta): Partial Override [P2] - confidence High
 - Engine said: scale: platform ROAS 5.8 >= 3.0 target
@@ -69,7 +69,7 @@
 - Rule: Engine = pause AND contribution ROAS >= 2.0
 - LLM: aligned (suggests scale); approval tier 2
 - Spend ₹1.0L | Platform ROAS 7.3 | GA4 ROAS 14.0 | Contribution ROAS 5.88
-- Impact: leakage prevented ₹0, contribution unlocked ₹4.9L
+- Impact: leakage prevented ₹0, contribution unlocked ₹488,000
 - **MISSED_WINNER** (high): Engine paused on CTR 0.38%, but GA4 shows ROAS 14.0 and contribution ROAS 5.9. Meta under-reports (only 0.52x of GA4 purchases).
 ### 6. Nut Butter Variety | Launch (Meta): Partial Override [P2] - confidence High
 - Engine said: pause: platform ROAS 2.0 < 3.0 target
